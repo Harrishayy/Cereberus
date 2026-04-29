@@ -21,7 +21,7 @@
 #define MAX_HOSTS       64
 #define MAX_PATHS       64
 #define MAX_BINARIES    32
-#define MAX_POLICIES    32
+#define MAX_POLICIES    64
 #define COMM_LEN        16
 
 // One discriminant per pillar; matches daemon/internal/events/decoder.go
