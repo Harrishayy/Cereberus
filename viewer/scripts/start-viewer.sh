@@ -41,19 +41,20 @@ say "node $(node -v) OK"
 command -v npm >/dev/null 2>&1 || die "npm not found on PATH"
 
 # --- Install deps if needed ------------------------------------------------
-if [ ! -d "$SERVER_DIR/node_modules" ]; then
-  say "installing server deps (one-time)…"
-  ( cd "$SERVER_DIR" && npm install --silent --no-audit --no-fund )
-else
-  say "server deps already installed"
-fi
-
-if [ ! -d "$APP_DIR/node_modules" ]; then
-  say "installing viewer-app deps (one-time)…"
-  ( cd "$APP_DIR" && npm install --silent --no-audit --no-fund )
-else
-  say "viewer-app deps already installed"
-fi
+# npm writes node_modules/.package-lock.json on every install, so a newer
+# package-lock.json means the dependencies have changed since.
+install_deps() {
+  local dir="$1" name="$2" stamp="$1/node_modules/.package-lock.json"
+  if [ ! -f "$stamp" ] || [ "$dir/package-lock.json" -nt "$stamp" ]; then
+    say "installing $name deps…"
+    ( cd "$dir" && npm install --silent --no-audit --no-fund )
+    touch "$stamp"
+  else
+    say "$name deps already installed"
+  fi
+}
+install_deps "$SERVER_DIR" server
+install_deps "$APP_DIR" viewer-app
 
 # --- Build the React app ---------------------------------------------------
 say "building viewer-app…"

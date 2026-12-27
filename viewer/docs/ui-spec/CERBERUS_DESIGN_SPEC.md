@@ -338,7 +338,7 @@ Desktop is the main target. Smaller screens must work, but aren't tuned for pres
 | Below that | Sidebar stacks on top. Everything scrolls as one page |
 | Any width | The trace scrolls sideways in its own box. Nothing is cut off |
 
-Checked at 390px: the content fits with no sideways page scroll ([phone view](screens/10-phone.png)). **Still to improve:** on a phone the step names fill the screen, so the bars need a sideways swipe, and the stacked sidebar takes about 500px. Collapse the run list into a menu and narrow the name column to 200px when building.
+Checked at 390px: the content fits with no sideways page scroll ([phone view](screens/10-phone.png)). The mockup's step names fill the screen, so the build goes further: below 800px the run list collapses behind a "Runs" button, and the name column narrows to 200px so the first bars are visible.
 
 ---
 

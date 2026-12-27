@@ -1,4 +1,4 @@
-# Cereberus (Open Source Initiative with Cisco) - Agent Sandbox Runtime
+# Cerberus (Open Source Initiative with Cisco) - Agent Sandbox Runtime
 
 **A Linux-only runtime that stops prompt-injected AI agents from doing damage.**
 The policy lives in the kernel, not in the agent — so even an agent
@@ -227,9 +227,9 @@ bash viewer/scripts/start-viewer.sh
 ```
 
 Open **`http://127.0.0.1:8765`** in your normal Mac/host browser
-(Lima and Vagrant auto-forward loopback ports). Two panes appear: LLM
-events on the left, kernel events on the right. Real events stream in
-once you launch an agent. The viewer also spawns a small bridge
+(Lima and Vagrant auto-forward loopback ports). Choose **Play example** for a
+quick look. Each run you launch then appears in the sidebar, showing what
+the agent asked for and what the kernel decided. The viewer also spawns a small bridge
 process that subscribes to the daemon's event stream — so kernel
 events show up in the dashboard automatically.
 
@@ -247,8 +247,8 @@ sudo ./bin/agentctl --socket=/run/agent-sandbox.sock \
 # expected: agent prints "OK: connect succeeded"
 ```
 
-Watch the dashboard while you do this — you'll see the deny event
-appear in red on the right pane.
+Watch the dashboard while you do this. Each run appears in the sidebar,
+and the denied connection is marked in red.
 
 For a complete smoke test that asserts both verdicts in one go:
 
