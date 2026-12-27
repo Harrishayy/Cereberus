@@ -9,13 +9,13 @@ import (
 
 func TestPillar(t *testing.T) {
 	cases := map[AccessKind]string{
-		KindNetConnect:  "net",
-		KindNetSendto:   "net",
-		KindFileOpen:    "file",
-		KindExec:        "exec",
-		KindExecBprm:    "exec",
-		KindCredsSetuid: "cred",
-		KindCredsCapset: "cred",
+		KindNetConnect:     "net",
+		KindNetSendto:      "net",
+		KindFileOpen:       "file",
+		KindExec:           "exec",
+		KindExecBprm:       "exec",
+		KindCredsSetuid:    "cred",
+		KindCredsCapset:    "cred",
 		AccessKind("nope"): "unknown",
 	}
 	for k, want := range cases {
