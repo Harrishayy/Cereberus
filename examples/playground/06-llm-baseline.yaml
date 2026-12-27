@@ -29,6 +29,7 @@ allowed_hosts:
   - llm-proxy.dev.outshift.ai:443  # the chat-completions endpoint
   - 127.0.0.1:8765                  # the viewer relay this agent publishes events to
   - example.com:80                  # the URL the LLM is asked to fetch
+  - example.com:443                 # the same site over https (the viewer's default task)
   - 127.0.0.53:53                   # systemd-resolved stub (glibc resolver) — required for DNS
 allowed_paths:
   - /

@@ -302,6 +302,8 @@ async function loadPermissions(scenarioName, manifestsDir) {
 
 module.exports = {
   parseManifest,
+  parseScalar,
+  stripComment,
   summarizePermissions,
   loadPermissions,
   ManifestParseError,

@@ -76,7 +76,7 @@ test('UI_KERNEL_TYPES exports the eight pillar×verdict types', () => {
   }
 });
 
-test('agent.started registers the manifest name and is dropped', () => {
+test('agent.started registers the manifest name and starts a run', () => {
   const names = new Map();
   const result = transformDaemonEvent(
     {
@@ -88,8 +88,27 @@ test('agent.started registers the manifest name and is dropped', () => {
     },
     names,
   );
-  assert.equal(result, null);
   assert.equal(names.get('agt_xyz1'), 'scenario-1');
+  assert.equal(result.type, 'session_start');
+  assert.equal(result.agent, 'scenario-1');
+  assert.equal(result.agent_id, 'agt_xyz1');
+  assert.equal(result.data.launch_mode, 'daemon');
+});
+
+test('every translated event carries the agent_id', () => {
+  for (const type of ['agent.started', 'agent.stdout', 'agent.exited', 'agent.crashed', 'net.connect', 'file.open']) {
+    const ev = transformDaemonEvent(
+      { ts: '2026-05-06T21:00:00Z', agent_id: 'agt_1', type, pid: 1, details: {} }, new Map());
+    assert.equal(ev.agent_id, 'agt_1', type);
+  }
+});
+
+test('agent output is forwarded with its stream', () => {
+  const ev = transformDaemonEvent(
+    { ts: '2026-05-06T21:00:00Z', agent_id: 'agt_1', type: 'agent.stderr', pid: 1, details: { line: 'boom' } },
+    new Map());
+  assert.equal(ev.type, 'stdout');
+  assert.deepEqual(ev.data, { line: 'boom', stream: 'stderr', source: 'daemon' });
 });
 
 test('net.connect deny → net_blocked carrying daemon-attributed reason', () => {

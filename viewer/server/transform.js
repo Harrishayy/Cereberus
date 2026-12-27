@@ -29,6 +29,8 @@ const KIND_CREDS_CAPSET  = 'creds.capset';
 const KIND_AGENT_STARTED = 'agent.started';
 const KIND_AGENT_EXITED  = 'agent.exited';
 const KIND_AGENT_CRASHED = 'agent.crashed';
+const KIND_AGENT_STDOUT  = 'agent.stdout';
+const KIND_AGENT_STDERR  = 'agent.stderr';
 
 // UI-side types accepted by viewer-app/src/App.jsx. One pair per pillar so
 // the dashboard can show separate counters and badges, plus the lifecycle
@@ -42,6 +44,8 @@ const UI = Object.freeze({
   EXEC_BLOCKED:  'exec_blocked',
   CRED_ALLOWED:  'cred_allowed',
   CRED_BLOCKED:  'cred_blocked',
+  SESSION_START: 'session_start',
+  STDOUT:        'stdout',
   STOPPED:       'stopped',
   CRASHED:       'crashed',
 });
@@ -140,6 +144,9 @@ function buildKernelData(kind, details) {
     reason: details.reason_message || `${kind} ${verdict}`,
   };
   if (details.matched_rule) data.matched_rule = details.matched_rule;
+  // Address family: IPv6 connects are recorded but never enforced, and the
+  // viewer has to be able to say so.
+  if (typeof details.family === 'number') data.family = details.family;
 
   switch (kind) {
     case KIND_NET_CONNECT:
@@ -212,25 +219,51 @@ function transformDaemonEvent(raw, names) {
   const details = (raw.details && typeof raw.details === 'object') ? raw.details : {};
   const ts = isoToEpochSeconds(raw.ts);
 
+  // Every event carries the daemon's agent_id: it is what lets the viewer
+  // tell two runs of the same agent apart and join the agent's own events to
+  // the kernel's.
+  const agent_id = raw.agent_id;
+
   // Lifecycle: agent.started carries the manifest name. Record it for future
-  // events on the same agent_id; never forward to the UI (it has no type for
-  // it, and the agent will be visible the moment its first kernel event
-  // arrives).
+  // events on the same agent_id, and tell the viewer a run has begun.
   if (raw.type === KIND_AGENT_STARTED) {
     if (typeof details.name === 'string' && details.name.length > 0) {
       names.set(raw.agent_id, details.name);
     }
-    return null;
+    return {
+      ts,
+      agent: agentLabel(agent_id, names),
+      agent_id,
+      type: UI.SESSION_START,
+      data: { launch_mode: 'daemon', command: details.command, pid: raw.pid },
+    };
+  }
+
+  // The agent's own output. Needed to show the last lines before a crash.
+  if (raw.type === KIND_AGENT_STDOUT || raw.type === KIND_AGENT_STDERR) {
+    return {
+      ts,
+      agent: agentLabel(agent_id, names),
+      agent_id,
+      type: UI.STDOUT,
+      data: {
+        line: typeof details.line === 'string' ? details.line : '',
+        stream: raw.type === KIND_AGENT_STDERR ? 'stderr' : 'stdout',
+        source: 'daemon',
+      },
+    };
   }
 
   if (raw.type === KIND_AGENT_EXITED || raw.type === KIND_AGENT_CRASHED) {
     return {
       ts,
       agent: agentLabel(raw.agent_id, names),
+      agent_id,
       type: raw.type === KIND_AGENT_EXITED ? UI.STOPPED : UI.CRASHED,
       data: {
         exit_code: details.exit_code,
         reason: details.reason || (raw.type === KIND_AGENT_EXITED ? 'exited' : 'crashed'),
+        source: 'daemon',
       },
     };
   }
@@ -257,6 +290,7 @@ function transformDaemonEvent(raw, names) {
   return {
     ts,
     agent: agentLabel(raw.agent_id, names),
+    agent_id,
     type: uiTypeFor(data.pillar, details.verdict),
     data,
   };
