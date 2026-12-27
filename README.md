@@ -7,6 +7,11 @@ attacker's host, read your secrets, or escalate privileges. The bad
 syscall fails with `EPERM`; the operator sees it land in a live
 dashboard.
 
+![The dashboard following a run: one connection is allowed, then one to evil.com is blocked](viewer/docs/live-run.gif)
+
+*The dashboard following a run live. This is the built-in scripted example,
+not a recorded attack.*
+
 > **⚠️ Platform: Linux 6.8+ required.** The entire sandbox — daemon,
 > eBPF enforcement, cgroup isolation — is Linux-only. It cannot run on
 > macOS or Windows natively. Mac and Windows users must use a Linux VM
@@ -232,6 +237,11 @@ quick look. Each run you launch then appears in the sidebar, showing what
 the agent asked for and what the kernel decided. The viewer also spawns a small bridge
 process that subscribes to the daemon's event stream — so kernel
 events show up in the dashboard automatically.
+
+| New run | Policies | Replay |
+|---|---|---|
+| ![New run screen](viewer/docs/new-run.png) | ![Policies screen](viewer/docs/policies.png) | ![Replay screen](viewer/docs/replay.png) |
+| Give an agent a task, or test a policy | Read, test and edit what each agent may reach | Step through a finished run |
 
 ### Step 3 — run an agent (terminal #3)
 
