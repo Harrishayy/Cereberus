@@ -30,19 +30,20 @@ func TestManifestPayload_FieldsMatch(t *testing.T) {
 // structs but forgotten in the copy.
 func TestManifestToPayload_CopiesAllFields(t *testing.T) {
 	src := &manifest.Manifest{
-		Name:          "agent-x",
-		Command:       []string{"/bin/true"},
-		Mode:          "enforce",
-		AllowedHosts:  []string{"api.example.com"},
-		AllowedPaths:  []string{"/etc/x"},
-		AllowedBins:   []string{"/bin/true"},
-		ForbiddenCaps: []string{"CAP_SYS_ADMIN"},
-		WorkingDir:    "/tmp/x",
-		Env:           map[string]string{"K": "V"},
-		User:          "1000",
-		Stdin:         "close",
-		TimeoutNS:     30_000_000_000,
-		Description:   "test",
+		Name:                "agent-x",
+		Command:             []string{"/bin/true"},
+		Mode:                "enforce",
+		AllowedHosts:        []string{"api.example.com"},
+		AllowedPaths:        []string{"/etc/x"},
+		AllowedBins:         []string{"/bin/true"},
+		ForbiddenCaps:       []string{"CAP_SYS_ADMIN"},
+		DenyCleartextEgress: true,
+		WorkingDir:          "/tmp/x",
+		Env:                 map[string]string{"K": "V"},
+		User:                "1000",
+		Stdin:               "close",
+		TimeoutNS:           30_000_000_000,
+		Description:         "test",
 	}
 	got := manifestToPayload(src)
 
