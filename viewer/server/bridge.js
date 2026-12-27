@@ -13,7 +13,7 @@
 // every frame to the viewer relay tagged as a sender.
 //
 // Usage:
-//   node viewer/scripts/bridge.js
+//   node viewer/server/bridge.js
 //
 // Env vars (all optional):
 //   DAEMON_WS    daemon event stream URL  (default ws://127.0.0.1:7443/events)
@@ -64,6 +64,17 @@ let viewerBackoff = RECONNECT_BASE_MS;
 // frames for the agents it relaunches).
 const agentNames = new Map();
 
+// Tell the relay whether we can really reach the daemon. This is the only
+// component that knows, so it is what "Daemon connected" in the viewer means.
+let daemonUp = false;
+function reportDaemon(connected) {
+  daemonUp = connected;
+  if (!viewerReady || viewerWS.readyState !== WebSocket.OPEN) return;
+  viewerWS.send(JSON.stringify({
+    type: 'daemon_status', ts: Date.now() / 1000, data: { connected },
+  }));
+}
+
 function connectViewer() {
   log(`viewer: dial ${VIEWER_WS}`);
   viewerReady = false;
@@ -76,6 +87,7 @@ function connectViewer() {
     viewerWS.send(JSON.stringify(handshake));
     viewerReady = true;
     viewerBackoff = RECONNECT_BASE_MS;
+    reportDaemon(daemonUp);
   });
   viewerWS.on('close', (code) => {
     const delay = jittered(viewerBackoff);
@@ -97,14 +109,15 @@ function connectDaemon() {
   daemonWS.on('open', () => {
     log('daemon: connected; relaying events');
     daemonBackoff = RECONNECT_BASE_MS;
+    reportDaemon(true);
   });
   daemonWS.on('message', (data) => {
     if (!viewerReady || viewerWS.readyState !== WebSocket.OPEN) return;
     // The daemon's wire schema (docs/INTERFACES.md §4) does not match the
     // shape the browser viewer consumes (viewer-app/src/App.jsx). Translate
     // here — the bridge is the natural adapter point. transform.js returns
-    // null for events the UI does not model (lifecycle agent.started, llm.*,
-    // unknowns); we drop those silently so the UI sees a clean stream.
+    // null for events the UI does not model (llm.*, unknowns); we drop those
+    // silently so the UI sees a clean stream.
     let raw;
     try {
       raw = JSON.parse(data.toString());
@@ -117,6 +130,7 @@ function connectDaemon() {
     viewerWS.send(JSON.stringify(ui));
   });
   daemonWS.on('close', (code) => {
+    reportDaemon(false);
     const delay = jittered(daemonBackoff);
     warn(`daemon: closed (code ${code}); reconnecting in ${delay}ms`);
     setTimeout(connectDaemon, delay);

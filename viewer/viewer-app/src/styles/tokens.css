@@ -1,0 +1,36 @@
+/* Section 4 of docs/ui-spec/CERBERUS_DESIGN_SPEC.md. Use only these. */
+:root {
+  --page: #ffffff;
+  --panel: #f6f8fa;
+  --side: #edf1f5;
+  --selected: #d5dde6;
+  --line: #d6dce3;
+  --line-side: #cbd3dc;
+  --grid: #e6ebf0;
+  --control: #7b8693;
+  --ink: #17202b;
+  --muted: #55606e;
+
+  /* These mean something. Never use them for decoration. */
+  --agent: #2458b8;
+  --agent-wait: #c3d3ef;
+  --allowed: #1f7a4d;
+  --blocked: #b3261e;
+  --blocked-row: #fae3e0;
+  --blocked-text: #7d1812;
+  --answer: #6b46b0;
+  --warn-mark: #9a6300;
+  --warn-row: #fcefd2;
+  --warn-text: #6b4500;
+
+  --on-dark: #ffffff;
+  --on-dark-muted: #cbd3dc;
+  --on-dark-line: #a9b4c0;
+
+  --font: 'Source Sans 3', system-ui, sans-serif;
+  --mono: 'Source Code Pro', ui-monospace, monospace;
+
+  --row: 44px;
+  --names: 370px;
+  --pad: 32px;
+}

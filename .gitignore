@@ -37,6 +37,9 @@ viewer/server/node_modules/
 viewer/viewer-app/node_modules/
 viewer/viewer-app/dist/
 
+# One-off task manifests the viewer writes and deletes around each run
+examples/playground/.run-*.yaml
+
 # --- Vendored upstream (kept out of the tree) -----------------------
 vendor/tetragon/
 

@@ -97,6 +97,7 @@ function parseArgs(argv) {
     host: 'localhost',
     port: 8765,
     agent: 'demo-agent',
+    session: 'mock',
     interval: 1.5,
     once: false,
   };
@@ -113,6 +114,7 @@ function parseArgs(argv) {
       case '--host':     opts.host = next(); break;
       case '--port':     opts.port = parseInt(next(), 10); break;
       case '--agent':    opts.agent = next(); break;
+      case '--session':  opts.session = next(); break;
       case '--interval': opts.interval = parseFloat(next()); break;
       case '--once':     opts.once = true; break;
       case '-h':
@@ -132,6 +134,7 @@ function usage(errMsg) {
   out('  --host HOST        viewer server host (default: localhost)');
   out('  --port PORT        viewer server port (default: 8765)');
   out('  --agent NAME       agent name in each event (default: demo-agent)');
+  out('  --session ID       run id prefix; same value for both mocks (default: mock)');
   out('  --interval SECS    seconds between events (default: 1.5)');
   out('  --once             run the scenario once and exit');
   out('  -h, --help         print this message');
@@ -147,8 +150,8 @@ function nowTs() {
   return Date.now() / 1000;
 }
 
-function makeEvent(agent, etype, data) {
-  return { agent, type: etype, ts: nowTs(), data };
+function makeEvent(agent, sessionId, etype, data) {
+  return { agent, session_id: sessionId, type: etype, ts: nowTs(), data };
 }
 
 // ---------------------------------------------------------------------------
@@ -188,7 +191,7 @@ function connectAndStream(opts, stopSignal) {
             console.log(`[scenario] run #${runIdx} starting (agent=${opts.agent})`);
             for (const step of SCENARIO) {
               if (closed) return;
-              const event = makeEvent(opts.agent, step.type, step.data);
+              const event = makeEvent(opts.agent, `${opts.session}-${runIdx}`, step.type, step.data);
               ws.send(JSON.stringify(event));
               console.log(`[sent] ${step.type.padEnd(16)} ${JSON.stringify(step.data)}`);
               await sleep(opts.interval * 1000);

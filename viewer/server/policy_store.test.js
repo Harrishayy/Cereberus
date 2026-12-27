@@ -201,3 +201,88 @@ test('create/update persists deny_cleartext_egress through the file', async () =
   const text2 = await fs.readFile(path.join(dir, '50-tls-only.yaml'), 'utf8');
   assert.ok(!/deny_cleartext_egress/.test(text2), 'flag line should be absent when false');
 });
+
+// ---- Editing must never damage the rest of the file -----------------------
+
+const PLAYGROUND = path.resolve(__dirname, '..', '..', 'examples', 'playground');
+
+test('adding one host to any playground policy changes only allowed_hosts', async () => {
+  const files = (await fs.readdir(PLAYGROUND)).filter((f) => /^\d+-.*\.yaml$/.test(f));
+  assert.ok(files.length >= 9);
+  for (const file of files) {
+    const dir = await tempPlayground();
+    const before = await fs.readFile(path.join(PLAYGROUND, file), 'utf8');
+    await fs.writeFile(path.join(dir, file), before, 'utf8');
+    const [policy] = await listAll(dir);
+
+    await update(policy.id, {
+      name: policy.name,
+      mode: policy.mode,
+      allowed_hosts: [...policy.allowed_hosts, '9.9.9.9:443'],
+      allowed_paths: policy.allowed_paths,
+      allowed_bins: policy.allowed_bins,
+      forbidden_caps: policy.forbidden_caps,
+      deny_cleartext_egress: policy.deny_cleartext_egress,
+    }, dir);
+
+    // Same file name, so "01-" has not become "1-".
+    const after = await fs.readFile(path.join(dir, file), 'utf8');
+    const lines = after.split(/\r?\n/);
+    const added = lines.filter((l) => l.includes('9.9.9.9:443'));
+    assert.equal(added.length, 1, file);
+    const restored = lines.filter((l) => !l.includes('9.9.9.9:443')).join('\n');
+    const expected = before.replace(/\r\n/g, '\n');
+    // An empty list has to change from "[]" to a block; nothing else may.
+    assert.equal(restored.replace(/^allowed_hosts:$/m, 'allowed_hosts:'),
+      expected.replace(/^allowed_hosts: \[\]$/m, 'allowed_hosts:'), file);
+  }
+});
+
+test('saving with no changes leaves the file byte for byte the same', async () => {
+  const dir = await tempPlayground();
+  const file = '02-network-deny.yaml';
+  const before = await fs.readFile(path.join(PLAYGROUND, file), 'utf8');
+  await fs.writeFile(path.join(dir, file), before, 'utf8');
+  const [policy] = await listAll(dir);
+  await update(2, policy, dir);
+  assert.equal(await fs.readFile(path.join(dir, file), 'utf8'), before);
+});
+
+test('removing a host keeps the comments on the others', async () => {
+  const text = 'name: a\nallowed_hosts:\n  - a.com:80  # first\n  - b.com:80  # second\nallowed_paths: []\n';
+  const { applyEdits } = require('./policy_store');
+  assert.equal(applyEdits(text, { allowed_hosts: ['b.com:80'] }),
+    'name: a\nallowed_hosts:\n  - b.com:80  # second\nallowed_paths: []\n');
+});
+
+test('a missing key is added and emptying a list writes []', () => {
+  const { applyEdits } = require('./policy_store');
+  assert.equal(
+    applyEdits('name: a\nmode: enforce\nallowed_hosts:\n  - a.com\n', { deny_cleartext_egress: true, allowed_hosts: [] }),
+    'name: a\nmode: enforce\ndeny_cleartext_egress: true\nallowed_hosts: []\n',
+  );
+});
+
+test('entries with line breaks are refused, so they cannot add YAML keys', async () => {
+  const dir = await tempPlayground();
+  await assert.rejects(
+    () => create({ id: 1, name: 'x', allowed_hosts: ['a.com\ncommand:\n  - /bin/evil'] }, dir),
+    (err) => err.code === 'invalid',
+  );
+});
+
+test('names follow the daemon rule', async () => {
+  const dir = await tempPlayground();
+  for (const name of ['Upper', 'under_score', 'x'.repeat(64), '']) {
+    await assert.rejects(() => create({ id: 1, name }, dir), (err) => err.code === 'invalid', name);
+  }
+});
+
+test('the default command keeps its script when written to YAML', () => {
+  const { DEFAULT_COMMAND } = require('./policy_store');
+  const yaml = renderYaml({ name: 'x' });
+  assert.match(yaml, /^ {4}import socket$/m);
+  const script = DEFAULT_COMMAND[2].split("python3 -c '\n")[1].split("\n'")[0];
+  assert.ok(!script.includes("'"), 'a single quote would end the shell string early');
+  assert.ok(!/^\s/.test(script), 'indented top-level Python is a syntax error');
+});

@@ -6,9 +6,9 @@ export default defineConfig({
   plugins: [react()],
   server: {
     proxy: {
-      // Forward /api/* to the Go daemon (Mehul's daemon/cmd/agentd)
+      // Forward /api/* to the relay (viewer/server/server.js)
       '/api': {
-        target: 'http://localhost:9000',
+        target: 'http://127.0.0.1:8765',
         changeOrigin: true,
       },
     },

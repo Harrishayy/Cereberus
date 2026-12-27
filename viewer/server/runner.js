@@ -22,6 +22,7 @@
 'use strict';
 
 const { spawn } = require('node:child_process');
+const crypto = require('node:crypto');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 
@@ -119,6 +120,7 @@ async function listScenarios(opts = {}) {
   for (const ent of entries) {
     if (!ent.isFile()) continue;
     if (!/\.(ya?ml)$/.test(ent.name)) continue;
+    if (ent.name.startsWith('.')) continue; // one-off task manifests, see runTask
     stems.push(ent.name.replace(/\.(ya?ml)$/, ''));
   }
   stems.sort();
@@ -182,8 +184,74 @@ async function runScenario(name, userOpts = {}) {
   return spawnRun(manifestPath, opts);
 }
 
+// `agentctl run` prints "Started <name>  pid=<n>  cgroup=<path>". The daemon
+// names the cgroup after the agent id, so the id is the last path segment.
+// (--json would be cleaner, but the sudoers rule only permits this exact argv.)
+function agentIdFrom(stdout) {
+  const m = /\bcgroup=\S*\/(agt_[0-9a-f]+)\b/.exec(stdout || '');
+  return m ? m[1] : null;
+}
+
+const MAX_TASK_LENGTH = 4000;
+
+// Build the manifest for a free-form task: the base policy's text with a new
+// name and AGENT_TASK. Everything the kernel enforces is left untouched.
+function buildTaskManifest(baseText, task, name) {
+  if (typeof task !== 'string' || task.trim() === '') {
+    throw new RunnerError('invalid_task', 'Enter a task for the agent.');
+  }
+  if (task.length > MAX_TASK_LENGTH) {
+    throw new RunnerError('invalid_task', `The task is longer than ${MAX_TASK_LENGTH} characters.`);
+  }
+  // agentctl expands ${VAR} in env values from its own (root) environment.
+  if (/\$\{[A-Za-z_][A-Za-z0-9_]*\}/.test(task)) {
+    throw new RunnerError('invalid_task',
+      'The task contains ${NAME}, which would be replaced by a server setting. Remove the braces.');
+  }
+  const env = { AGENT_TASK: task, AGENT_NAME: name };
+  const lines = baseText.replace(/\r\n/g, '\n').split('\n');
+  const nameAt = lines.findIndex((l) => /^name:/.test(l));
+  if (nameAt === -1) throw new RunnerError('bad_manifest', 'the base policy has no name');
+  lines[nameAt] = `name: ${name}`;
+
+  // JSON strings are valid YAML double-quoted scalars, so quotes, line breaks
+  // and colons in the task cannot escape into the manifest.
+  const rendered = Object.entries(env).map(([k, v]) => `  ${k}: ${JSON.stringify(v)}`);
+  const envAt = lines.findIndex((l) => /^env:/.test(l));
+  if (envAt === -1) {
+    lines.splice(nameAt + 1, 0, 'env:', ...rendered);
+    return lines.join('\n');
+  }
+  let end = envAt + 1;
+  while (end < lines.length && !/^\S/.test(lines[end])) end += 1;
+  const others = lines.slice(envAt + 1, end)
+    .filter((l) => l.trim() !== '' && !/^\s+(AGENT_TASK|AGENT_NAME):/.test(l));
+  lines.splice(envAt, end - envAt, 'env:', ...rendered, ...others);
+  return lines.join('\n');
+}
+
+// Run a free-form task inside the sandbox, under an existing policy. The
+// temporary manifest sits in manifestsDir because that is the only place the
+// sudoers rule lets agentctl read from. agentctl has finished reading it by
+// the time it exits, so it is always deleted straight after.
+async function runTask(baseFile, task, name, userOpts = {}) {
+  const opts = { ...DEFAULTS, ...userOpts };
+  const text = buildTaskManifest(await fs.readFile(baseFile, 'utf8'), task, name);
+  const file = path.join(path.resolve(opts.manifestsDir),
+    `.run-${crypto.randomBytes(8).toString('hex')}.yaml`);
+  await fs.writeFile(file, text, { encoding: 'utf8', flag: 'wx', mode: 0o600 });
+  try {
+    return await spawnRun(file, opts);
+  } finally {
+    await fs.unlink(file).catch(() => {});
+  }
+}
+
 module.exports = {
   runScenario,
+  runTask,
+  buildTaskManifest,
+  agentIdFrom,
   listScenarios,
   resolveManifestPath, // exported for tests
   validateName,        // exported for tests

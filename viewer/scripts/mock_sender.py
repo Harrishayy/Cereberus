@@ -74,23 +74,27 @@ def now_ts():
     return time.time()
 
 
-def make_event(agent, etype, data):
+def make_event(agent, session_id, etype, data):
     return {
         "agent": agent,
+        "session_id": session_id,
         "type": etype,
         "ts": now_ts(),
         "data": data,
     }
 
 
-async def run_scenario(ws, agent, interval, loop_forever):
+async def run_scenario(ws, agent, session, interval, loop_forever):
     """Stream the scripted scenario over an open websocket."""
     run_idx = 0
     while True:
         run_idx += 1
+        # Both mocks count runs the same way, so started together with the same
+        # --session they produce one shared run in the viewer.
+        session_id = f"{session}-{run_idx}"
         print(f"[scenario] run #{run_idx} starting (agent={agent})", flush=True)
         for etype, data in SCENARIO:
-            event = make_event(agent, etype, data)
+            event = make_event(agent, session_id, etype, data)
             await ws.send(json.dumps(event))
             print(f"[sent] {etype:<10} {json.dumps(data)}", flush=True)
             await asyncio.sleep(interval)
@@ -103,7 +107,7 @@ async def run_scenario(ws, agent, interval, loop_forever):
         await asyncio.sleep(max(interval * 3, 5.0))
 
 
-async def connect_and_stream(host, port, agent, interval, loop_forever):
+async def connect_and_stream(host, port, agent, session, interval, loop_forever):
     """One connect attempt — handshake, then stream until socket closes."""
     uri = f"ws://{host}:{port}"
     print(f"[ws] connecting to {uri} ...", flush=True)
@@ -111,16 +115,16 @@ async def connect_and_stream(host, port, agent, interval, loop_forever):
         handshake = {"role": "sender", "name": "p4-orchestrator"}
         await ws.send(json.dumps(handshake))
         print(f"[ws] connected, handshake sent: {handshake}", flush=True)
-        await run_scenario(ws, agent, interval, loop_forever)
+        await run_scenario(ws, agent, session, interval, loop_forever)
 
 
-async def main_loop(host, port, agent, interval, loop_forever):
+async def main_loop(host, port, agent, session, interval, loop_forever):
     """Outer loop — reconnect with exponential backoff if the server drops."""
     backoff = 1.0
     backoff_max = 30.0
     while True:
         try:
-            await connect_and_stream(host, port, agent, interval, loop_forever)
+            await connect_and_stream(host, port, agent, session, interval, loop_forever)
             # connect_and_stream returned normally (only happens with --once).
             return
         except (OSError, ConnectionClosed) as err:
@@ -151,6 +155,8 @@ def parse_args():
                    help="viewer server port (default: 8765)")
     p.add_argument("--agent", default="demo-agent",
                    help="agent name embedded in each event (default: demo-agent)")
+    p.add_argument("--session", default="mock",
+                   help="run id prefix; use the same value for both mocks (default: mock)")
     p.add_argument("--interval", type=float, default=1.5,
                    help="seconds between events within a scenario run (default: 1.5)")
     p.add_argument("--once", action="store_true",
@@ -176,7 +182,7 @@ async def runner(args):
     install_signal_handlers(asyncio.get_running_loop(), stop_event)
 
     main_task = asyncio.create_task(
-        main_loop(args.host, args.port, args.agent, args.interval, not args.once)
+        main_loop(args.host, args.port, args.agent, args.session, args.interval, not args.once)
     )
     stop_task = asyncio.create_task(stop_event.wait())
 

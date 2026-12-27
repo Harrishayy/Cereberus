@@ -671,11 +671,12 @@ Two pieces, both Node:
   a sender, and forwards every frame. The dashboard sees real
   kernel events without the daemon needing to know the relay
   exists.
-- **Dashboard** (`viewer/viewer-app/`): React + Vite. Two-pane
-  layout — LLM events on the left (orchestrator pushes
-  `llm.tool_call` messages here), kernel events on the right
-  (every BPF hook lands here). When a kernel deny correlates with
-  a recent tool call, the UI flags both panes.
+- **Dashboard** (`viewer/viewer-app/`): React + Vite. Each run is
+  one trace, with the agent's steps down the side and time across. A
+  kernel check sits under the tool call that caused it, but only when
+  the host, path or looked-up address matches; otherwise it says "No
+  matching step". Runs are kept in the browser and can be saved and
+  replayed.
 
 `viewer/scripts/start-viewer.sh` brings up the relay + bridge in one
 command on port 8765. Lima/Vagrant forward that port to your host so

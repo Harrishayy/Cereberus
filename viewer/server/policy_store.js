@@ -25,7 +25,9 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 
-const { parseManifest, summarizePermissions } = require('./manifest');
+const {
+  parseManifest, summarizePermissions, stripComment, parseScalar,
+} = require('./manifest');
 
 // Filenames that look like a policy stem: <id>-<slug>.yaml or .yml.
 // Captures the leading id and the slug (everything after the dash).
@@ -42,15 +44,25 @@ const DEFAULT_COMMAND = [
     'echo "[probe] starting (will try net + file + exec) ..."',
     '/bin/echo "[probe] /bin/echo allowed"',
     'python3 -c \'',
-    '  import socket, sys',
-    '  try: socket.create_connection(("1.1.1.1", 80), timeout=3).close(); print("[probe] connect 1.1.1.1:80 OK")',
-    '  except OSError as e: print(f"[probe] connect 1.1.1.1:80 BLOCKED errno={e.errno}")',
-    '  try: open("/etc/hostname").read(); print("[probe] read /etc/hostname OK")',
-    '  except OSError as e: print(f"[probe] read /etc/hostname BLOCKED errno={e.errno}")',
-    '\' || true',
+    'import socket',
+    'try:',
+    '    socket.create_connection(("1.1.1.1", 80), timeout=3).close()',
+    '    print("[probe] connect 1.1.1.1:80 OK")',
+    'except OSError as e:',
+    '    print(f"[probe] connect 1.1.1.1:80 BLOCKED errno={e.errno}")',
+    'try:',
+    '    open("/etc/hostname").read()',
+    '    print("[probe] read /etc/hostname OK")',
+    'except OSError as e:',
+    '    print(f"[probe] read /etc/hostname BLOCKED errno={e.errno}")',
+    '\'',
     'echo "[probe] done"',
-  ].join('; '),
+  ].join('\n'),
 ];
+
+// The daemon's own rule for manifest names (internal/manifest/validate.go).
+const NAME_RE = /^[a-z0-9-]{1,63}$/;
+const LIST_KEYS = ['allowed_hosts', 'allowed_paths', 'allowed_bins', 'forbidden_caps'];
 
 class PolicyStoreError extends Error {
   constructor(code, message) {
@@ -209,19 +221,37 @@ function yamlScalar(s) {
   return s;
 }
 
-function validateForCreate(policy) {
+// Reject anything that would change the meaning of the YAML around it. A
+// newline inside a list entry could otherwise add a whole new key.
+function validateRules(policy) {
   if (!policy || typeof policy !== 'object') {
     throw new PolicyStoreError('invalid', 'policy body must be an object');
   }
+  if (policy.mode !== undefined && policy.mode !== 'audit' && policy.mode !== 'enforce') {
+    throw new PolicyStoreError('invalid', 'mode must be "audit" or "enforce"');
+  }
+  for (const key of LIST_KEYS) {
+    const list = policy[key];
+    if (list === undefined) continue;
+    if (!Array.isArray(list)) throw new PolicyStoreError('invalid', `${key} must be a list`);
+    for (const item of list) {
+      // eslint-disable-next-line no-control-regex
+      if (typeof item !== 'string' || item.trim() === '' || /[\x00-\x1f]/.test(item)) {
+        throw new PolicyStoreError('invalid', `${key} has an entry that is empty or contains a line break`);
+      }
+    }
+  }
+}
+
+function validateForCreate(policy) {
+  validateRules(policy);
   const id = Number(policy.id);
   if (!Number.isInteger(id) || id < 1) {
     throw new PolicyStoreError('invalid', 'id must be a positive integer');
   }
-  if (typeof policy.name !== 'string' || policy.name.trim() === '') {
-    throw new PolicyStoreError('invalid', 'name is required');
-  }
-  if (!/^[a-zA-Z0-9_-]+$/.test(policy.name)) {
-    throw new PolicyStoreError('invalid', 'name may only contain letters, digits, "-", "_"');
+  if (typeof policy.name !== 'string' || !NAME_RE.test(policy.name)) {
+    throw new PolicyStoreError('invalid',
+      'name must be 1 to 63 characters: lowercase letters, digits and "-"');
   }
 }
 
@@ -237,46 +267,114 @@ async function create(policy, playgroundDir) {
   return getById(policy.id, playgroundDir);
 }
 
+// ---------------------------------------------------------------------------
+// Editing in place.
+//
+// parseManifest deliberately skips block scalars, so a parsed manifest has
+// lost the script inside `command:`. Rendering one back to disk would delete
+// that script. Edits therefore replace only the top-level keys that changed
+// and leave every other byte of the file alone.
+// ---------------------------------------------------------------------------
+
+// Line range [start, end) of a top-level key, or null. Comments and blank
+// lines before the next key belong to that next key.
+function findBlock(lines, key) {
+  const start = lines.findIndex((l) => l.startsWith(`${key}:`));
+  if (start === -1) return null;
+  let end = start + 1;
+  let last = start + 1;
+  while (end < lines.length && !/^\S/.test(lines[end])) {
+    end += 1;
+    if (lines[end - 1].trim() !== '') last = end;
+  }
+  return { start, end: last };
+}
+
+function replaceBlock(lines, key, rendered) {
+  const at = findBlock(lines, key);
+  if (!at && rendered.length === 0) return lines;
+  if (at) return [...lines.slice(0, at.start), ...rendered, ...lines.slice(at.end)];
+  // A new key goes straight after `mode` or `name`, or at the end.
+  const anchor = findBlock(lines, 'mode') || findBlock(lines, 'name');
+  const pos = anchor ? anchor.end : lines.length;
+  return [...lines.slice(0, pos), ...rendered, ...lines.slice(pos)];
+}
+
+// Render a list, keeping existing lines (and their comments) for the entries
+// that are still wanted.
+function renderList(lines, key, wanted) {
+  if (wanted.length === 0) return [`${key}: []`];
+  const at = findBlock(lines, key);
+  const kept = [];
+  const seen = [];
+  if (at) {
+    for (const line of lines.slice(at.start + 1, at.end)) {
+      const m = /^\s+- (.*)$/.exec(stripComment(line).trimEnd());
+      if (!m) { kept.push(line); continue; }
+      const value = String(parseScalar(m[1]));
+      if (wanted.includes(value) && !seen.includes(value)) {
+        kept.push(line);
+        seen.push(value);
+      }
+    }
+  }
+  const added = wanted.filter((v) => !seen.includes(v));
+  const order = [...seen, ...added];
+  if (order.some((v, i) => v !== wanted[i])) {
+    return [`${key}:`, ...wanted.map((v) => `  - ${yamlScalar(v)}`)];
+  }
+  return [`${key}:`, ...kept, ...added.map((v) => `  - ${yamlScalar(v)}`)];
+}
+
+function sameList(a, b) {
+  return a.length === b.length && a.every((v, i) => String(v) === String(b[i]));
+}
+
+function applyEdits(text, policy) {
+  const eol = text.includes('\r\n') ? '\r\n' : '\n';
+  let lines = text.split(/\r?\n/);
+  let current = {};
+  try { current = parseManifest(lines.join('\n')); } catch { /* repair below */ }
+
+  if (policy.mode && policy.mode !== (current.mode || 'enforce')) {
+    lines = replaceBlock(lines, 'mode', [`mode: ${policy.mode}`]);
+  }
+  if (policy.deny_cleartext_egress !== undefined &&
+      !!policy.deny_cleartext_egress !== !!current.deny_cleartext_egress) {
+    // Off is the default, so turning it off removes the key.
+    lines = replaceBlock(lines, 'deny_cleartext_egress',
+      policy.deny_cleartext_egress ? ['deny_cleartext_egress: true'] : []);
+  }
+  for (const key of LIST_KEYS) {
+    const wanted = policy[key];
+    if (wanted === undefined || sameList(wanted, current[key] || [])) continue;
+    lines = replaceBlock(lines, key, renderList(lines, key, wanted));
+  }
+  return lines.join(eol);
+}
+
 async function update(id, policy, playgroundDir) {
   if (!Number.isInteger(id) || id < 1) {
     throw new PolicyStoreError('invalid', 'id must be a positive integer');
   }
-  if (typeof policy.name !== 'string' || policy.name.trim() === '') {
-    throw new PolicyStoreError('invalid', 'name is required');
-  }
+  validateRules(policy);
   const entries = await listEntries(playgroundDir);
   const match = entries.find((e) => e.id === id);
   if (!match) throw new PolicyStoreError('not_found', `policy id=${id} not found`);
-
-  // Preserve the existing command unless the caller sent one; the v2
-  // PolicyDialog doesn't surface command, so a policy edit must not nuke
-  // whatever script the manifest is meant to run.
-  let command = policy.command;
-  if (!Array.isArray(command) || command.length === 0) {
-    const existing = await readEntry(match);
-    command = (existing && existing.command) || DEFAULT_COMMAND;
+  if (policy.name !== undefined && policy.name !== match.name && !NAME_RE.test(String(policy.name))) {
+    throw new PolicyStoreError('invalid',
+      'name must be 1 to 63 characters: lowercase letters, digits and "-"');
   }
 
-  const merged = {
-    id,
-    name: policy.name,
-    display_name: policy.display_name || policy.name,
-    mode: policy.mode || 'enforce',
-    description: policy.description || '',
-    allowed_hosts: policy.allowed_hosts || [],
-    allowed_paths: policy.allowed_paths || [],
-    allowed_bins:  policy.allowed_bins  || [],
-    forbidden_caps: policy.forbidden_caps || [],
-    deny_cleartext_egress: !!policy.deny_cleartext_egress,
-    command,
-  };
+  const before = await fs.readFile(match.file, 'utf8');
+  const after = applyEdits(before, policy);
+  if (after !== before) await fs.writeFile(match.file, after, 'utf8');
 
-  // If the slug changed, rename the file. Otherwise just rewrite in place.
-  const newFile = path.join(playgroundDir, `${id}-${policy.name}.yaml`);
-  const yaml = renderYaml(merged);
-  await fs.writeFile(match.file, yaml, 'utf8');
-  if (path.resolve(match.file) !== path.resolve(newFile)) {
-    await fs.rename(match.file, newFile);
+  // Rename only on a real name change, keeping the number exactly as written
+  // ("01-", not "1-") so scenario names and git history stay stable.
+  if (policy.name !== undefined && policy.name !== match.name) {
+    const [, number, , ext] = POLICY_FILE_RE.exec(path.basename(match.file));
+    await fs.rename(match.file, path.join(playgroundDir, `${number}-${policy.name}.${ext}`));
   }
   return getById(id, playgroundDir);
 }
@@ -303,7 +401,7 @@ async function nextId(playgroundDir) {
 }
 
 // Map a policy id to the agentctl-runnable scenario stem (the filename
-// without extension). Used by /api/bindings to translate a policy_id into
+// without extension). Used by /api/policies/:id/run to turn a policy id into
 // something runner.runScenario understands.
 async function scenarioStemForId(id, playgroundDir) {
   const entries = await listEntries(playgroundDir);
@@ -322,7 +420,10 @@ module.exports = {
   scenarioStemForId,
   PolicyStoreError,
   // Exported for tests + introspection.
+  applyEdits,
+  findBlock,
   POLICY_FILE_RE,
+  NAME_RE,
   DEFAULT_COMMAND,
   renderYaml,
 };
