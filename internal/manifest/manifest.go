@@ -10,13 +10,13 @@ package manifest
 // "Resolved" means: defaults filled in, ${VAR} substitutions performed, durations
 // parsed to nanoseconds. The daemon does not re-parse YAML.
 type Manifest struct {
-	Name                string            `json:"name"           yaml:"name"`
-	Command             []string          `json:"command"        yaml:"command"`
-	Mode                string            `json:"mode,omitempty" yaml:"mode"`
-	AllowedHosts        []string          `json:"allowed_hosts"  yaml:"allowed_hosts"`
-	AllowedPaths        []string          `json:"allowed_paths"  yaml:"allowed_paths"`
-	AllowedBins         []string          `json:"allowed_bins,omitempty"   yaml:"allowed_bins"`
-	ForbiddenCaps       []string          `json:"forbidden_caps,omitempty" yaml:"forbidden_caps"`
+	Name          string   `json:"name"           yaml:"name"`
+	Command       []string `json:"command"        yaml:"command"`
+	Mode          string   `json:"mode,omitempty" yaml:"mode"`
+	AllowedHosts  []string `json:"allowed_hosts"  yaml:"allowed_hosts"`
+	AllowedPaths  []string `json:"allowed_paths"  yaml:"allowed_paths"`
+	AllowedBins   []string `json:"allowed_bins,omitempty"   yaml:"allowed_bins"`
+	ForbiddenCaps []string `json:"forbidden_caps,omitempty" yaml:"forbidden_caps"`
 	// Deny outbound connections to non-TLS ports (anything other than the
 	// transport-encrypted ports listed in bpf/common.h's IS_TLS_PORT).
 	// Use this on any manifest whose agent has access to credentials in

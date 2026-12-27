@@ -26,14 +26,14 @@ import (
 type AccessKind string
 
 const (
-	KindNetConnect   AccessKind = "net.connect"
-	KindNetSendto    AccessKind = "net.sendto"
-	KindFileOpen     AccessKind = "file.open"
-	KindExec         AccessKind = "exec"
-	KindExecBprm     AccessKind = "exec.bprm"
-	KindCredsSetuid  AccessKind = "creds.setuid"
-	KindCredsSetgid  AccessKind = "creds.setgid"
-	KindCredsCapset  AccessKind = "creds.capset"
+	KindNetConnect  AccessKind = "net.connect"
+	KindNetSendto   AccessKind = "net.sendto"
+	KindFileOpen    AccessKind = "file.open"
+	KindExec        AccessKind = "exec"
+	KindExecBprm    AccessKind = "exec.bprm"
+	KindCredsSetuid AccessKind = "creds.setuid" //nolint:gosec // G101 false positive: an event name, not a credential
+	KindCredsSetgid AccessKind = "creds.setgid" //nolint:gosec // G101 false positive: an event name, not a credential
+	KindCredsCapset AccessKind = "creds.capset" //nolint:gosec // G101 false positive: an event name, not a credential
 )
 
 // Pillar groups the access kinds into the four buckets the dashboard
@@ -91,7 +91,7 @@ type Reason struct {
 func Explain(m ipc.Manifest, f AccessFacts) Reason {
 	switch f.Kind {
 	case KindNetConnect, KindNetSendto:
-		return explainNetWithFlags(m.AllowedHosts, m.DenyCleartextEgress, f)
+		return explainNet(m.AllowedHosts, m.DenyCleartextEgress, f)
 	case KindFileOpen:
 		return explainFile(m.AllowedPaths, f)
 	case KindExec, KindExecBprm:
@@ -105,18 +105,12 @@ func Explain(m ipc.Manifest, f AccessFacts) Reason {
 	}
 }
 
-func explainNet(allowed []string, f AccessFacts) Reason {
-	return explainNetWithFlags(allowed, false, f)
-}
-
-// explainNetWithFlags is the real implementation; the bool-less wrapper
-// preserves the public API for callers that don't care about the
-// deny_cleartext_egress gate. When `denyCleartext` is set and the verdict
-// is deny but the destination IS in allowed_hosts, the reason is
+// explainNet explains a network verdict. When `denyCleartext` is set and
+// the verdict is deny but the destination IS in allowed_hosts, the reason is
 // rewritten to make the cleartext-port cause explicit — otherwise the
 // dashboard would render "8.8.8.8:80 not in allowed_hosts" which is a
 // lie (the host was on the list; the port disqualified it).
-func explainNetWithFlags(allowed []string, denyCleartext bool, f AccessFacts) Reason {
+func explainNet(allowed []string, denyCleartext bool, f AccessFacts) Reason {
 	target := fmt.Sprintf("%s:%d", f.DstIP, f.DstPort)
 
 	for _, entry := range allowed {

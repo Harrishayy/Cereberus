@@ -18,13 +18,13 @@ import (
 // CLI/UI keys behavior off these strings, so renaming any constant is a
 // breaking change.
 const (
-	ErrInvalidManifest = "INVALID_MANIFEST"
-	ErrAgentNotFound   = "AGENT_NOT_FOUND"
-	ErrCgroupFailed    = "CGROUP_FAILED"
-	ErrBPFLoadFailed   = "BPF_LOAD_FAILED"
-	ErrLaunchFailed    = "LAUNCH_FAILED"
+	ErrInvalidManifest  = "INVALID_MANIFEST"
+	ErrAgentNotFound    = "AGENT_NOT_FOUND"
+	ErrCgroupFailed     = "CGROUP_FAILED"
+	ErrBPFLoadFailed    = "BPF_LOAD_FAILED"
+	ErrLaunchFailed     = "LAUNCH_FAILED"
 	ErrPermissionDenied = "PERMISSION_DENIED"
-	ErrInternal        = "INTERNAL"
+	ErrInternal         = "INTERNAL"
 )
 
 // Sentinel errors handlers may return so the server can map them to a stable
@@ -32,11 +32,11 @@ const (
 // match here becomes ErrInternal — that keeps unexpected panics/bugs from
 // leaking implementation details over the socket.
 var (
-	ErrInvalidManifestErr = errors.New("invalid manifest")
-	ErrAgentNotFoundErr   = errors.New("agent not found")
-	ErrCgroupFailedErr    = errors.New("cgroup operation failed")
-	ErrBPFLoadFailedErr   = errors.New("bpf load failed")
-	ErrLaunchFailedErr    = errors.New("agent launch failed")
+	ErrInvalidManifestErr  = errors.New("invalid manifest")
+	ErrAgentNotFoundErr    = errors.New("agent not found")
+	ErrCgroupFailedErr     = errors.New("cgroup operation failed")
+	ErrBPFLoadFailedErr    = errors.New("bpf load failed")
+	ErrLaunchFailedErr     = errors.New("agent launch failed")
 	ErrPermissionDeniedErr = errors.New("permission denied")
 )
 
@@ -90,13 +90,13 @@ type Error struct {
 // bpf/common.h.reference — adding fields here means matching them in
 // internal/policy/policy.go's Compile().
 type Manifest struct {
-	Name                string            `json:"name"`
-	Command             []string          `json:"command"`
-	Mode                string            `json:"mode,omitempty"`                  // "audit" | "enforce" (default "enforce")
-	AllowedHosts        []string          `json:"allowed_hosts,omitempty"`         // "host[:port]" or "ip[/cidr][:port]"
-	AllowedPaths        []string          `json:"allowed_paths,omitempty"`         // path prefixes; bpf_d_path-resolved at file_open
-	AllowedBins         []string          `json:"allowed_bins,omitempty"`          // exec allow-list (full path); empty = allow all
-	ForbiddenCaps       []string          `json:"forbidden_caps,omitempty"`        // e.g. "CAP_SYS_ADMIN"
+	Name          string   `json:"name"`
+	Command       []string `json:"command"`
+	Mode          string   `json:"mode,omitempty"`           // "audit" | "enforce" (default "enforce")
+	AllowedHosts  []string `json:"allowed_hosts,omitempty"`  // "host[:port]" or "ip[/cidr][:port]"
+	AllowedPaths  []string `json:"allowed_paths,omitempty"`  // path prefixes; bpf_d_path-resolved at file_open
+	AllowedBins   []string `json:"allowed_bins,omitempty"`   // exec allow-list (full path); empty = allow all
+	ForbiddenCaps []string `json:"forbidden_caps,omitempty"` // e.g. "CAP_SYS_ADMIN"
 	// When true the kernel denies any TCP connect() to a non-TLS port even
 	// if the destination is otherwise on `allowed_hosts`. Used to prevent
 	// credentials in env (or anywhere the agent can read them) from
